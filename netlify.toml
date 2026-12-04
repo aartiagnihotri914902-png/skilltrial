@@ -1,0 +1,12 @@
+# The app lives in a nested folder, so point Netlify at it.
+[build]
+  base = "skilltrail/skilltrail"
+  command = "npm install --include=dev && npm run build"
+  publish = "client/dist"
+  functions = "netlify/functions"
+
+# React Router (BrowserRouter): serve index.html for client-side routes
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
