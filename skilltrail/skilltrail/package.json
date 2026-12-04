@@ -1,0 +1,19 @@
+{
+    "name": "skilltrail",
+    "private": true,
+    "version": "0.1.0",
+    "workspaces": [
+        "client",
+        "server"
+    ],
+    "scripts": {
+        "dev": "npm --workspace client run dev",
+        "build": "npm --workspace client run build",
+        "client": "npm --workspace client run dev",
+        "server": "npm --workspace server run dev",
+        "dev:all": "concurrently \"npm run server\" \"npm run client\""
+    },
+    "devDependencies": {
+        "concurrently": "^9.2.1"
+    }
+}
