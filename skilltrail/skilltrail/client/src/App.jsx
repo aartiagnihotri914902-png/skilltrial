@@ -7,6 +7,7 @@ import {
     Sparkles, Target, TrendingUp, UserRound, X,
 } from 'lucide-react'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
+import { ClerkProvider, SignIn, SignUp, SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react'
 import { mockUser, roadmaps, skills, projects, tasks, notes, weeklyActivity } from './mockApi'
 
 const navItems = [
@@ -58,11 +59,32 @@ function PublicHome() {
 }
 
 function AuthPage({ mode }) {
-    const navigate = useNavigate()
-    const register = mode === 'register'
-    const [loading, setLoading] = useState(false)
-    function submit(e) { e.preventDefault(); setLoading(true); setTimeout(() => navigate('/dashboard'), 450) }
-    return <div className="authPage"><Link className="authBack" to="/"><ArrowRight size={16} /> Back to SkillTrail</Link><div className="authBrand"><Logo /></div><form className="authCard" onSubmit={submit}><div className="authHeading"><span>{register ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</span><h1>{register ? 'Start your trail.' : 'Sign in to SkillTrail.'}</h1><p>{register ? 'Build a learning plan and begin with the next small step.' : 'Continue from where you left off.'}</p></div>{register && <label>Full name<input required defaultValue="Avery Morgan" /></label>}<label>Email address<input type="email" required defaultValue="avery@example.com" /></label><label>Password<input type="password" required defaultValue="skilltrail-demo" /><span>Minimum 8 characters</span></label><button className="authSubmit" disabled={loading}>{loading ? 'Opening workspace…' : register ? 'Create account' : 'Sign in'}<ArrowRight size={17} /></button><div className="authDivider"><span>or continue with</span></div><button type="button" className="providerButton" onClick={() => navigate('/dashboard')}><strong>G</strong> Google</button><p className="authSwitch">{register ? 'Already have an account?' : 'New to SkillTrail?'} <Link to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create account'}</Link></p></form></div>
+    return <div className="authPage">
+        <Link className="authBack" to="/"><ArrowRight size={16} /> Back to SkillTrail</Link>
+        <div className="authBrand"><Logo /></div>
+        <div className="authCard clerkCard">
+            {mode === 'register'
+                ? <SignUp routing="path" path="/register" signInUrl="/login" forceRedirectUrl="/dashboard" />
+                : <SignIn routing="path" path="/login" signUpUrl="/register" forceRedirectUrl="/dashboard" />}
+        </div>
+    </div>
+}
+
+function ClerkSetupRequired() {
+    return <main className="authPage">
+        <div className="authCard clerkSetup">
+            <span>AUTHENTICATION SETUP</span>
+            <h1>Connect Clerk to continue.</h1>
+            <p>Add VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY in the local environment files.</p>
+        </div>
+    </main>
+}
+
+function ProtectedDashboard() {
+    return <>
+        <SignedIn><DashboardLayout /></SignedIn>
+        <SignedOut><RedirectToSignIn /></SignedOut>
+    </>
 }
 
 function DashboardLayout() {
@@ -96,4 +118,17 @@ function Analytics() { return <><PageHeading eyebrow="YOUR TRAJECTORY" title="An
 
 function Profile() { const [saved, setSaved] = useState(false); return <><PageHeading eyebrow="ACCOUNT" title="Profile & settings" /><section className="profileLayout"><aside className="panel profileCard"><div className="profileAvatar">AM</div><h2>Avery Morgan</h2><p>Product Designer</p><div className="profileStat"><span><strong>12</strong> day streak</span><span><strong>4</strong> active paths</span></div></aside><form className="panel profileForm" onSubmit={(e) => { e.preventDefault(); setSaved(true); setTimeout(() => setSaved(false), 1800) }}><div className="formHeader"><div><span>PERSONAL DETAILS</span><h2>Profile information</h2></div>{saved && <div className="savedMessage"><Check /> Saved</div>}</div><div className="formGrid"><label>Full name<input defaultValue={mockUser.name} /></label><label>Email<input type="email" defaultValue={mockUser.email} /></label><label>Role<input defaultValue={mockUser.role} /></label><label>Time zone<select defaultValue="Eastern"><option>Eastern</option><option>Central</option><option>Pacific</option></select></label></div><h3>Security</h3><div className="securityRows"><div><LockKeyhole /><span><strong>Password</strong><small>Last changed 42 days ago</small></span><button type="button" className="outlineButton">Change</button></div><div><UserRound /><span><strong>Active sessions</strong><small>MacBook Pro · New York</small></span><button type="button" className="outlineButton">Manage</button></div></div><button className="createButton" type="submit">Save changes</button></form></section></> }
 
-export default function App() { return <Routes><Route path="/" element={<PublicHome />} /><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/dashboard/*" element={<DashboardLayout />} /></Routes> }
+export default function App() {
+    const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+
+    if (!clerkPublishableKey) return <ClerkSetupRequired />
+
+    return <ClerkProvider publishableKey={clerkPublishableKey}>
+        <Routes>
+            <Route path="/" element={<PublicHome />} />
+            <Route path="/login" element={<AuthPage mode="login" />} />
+            <Route path="/register" element={<AuthPage mode="register" />} />
+            <Route path="/dashboard/*" element={<ProtectedDashboard />} />
+        </Routes>
+    </ClerkProvider>
+}

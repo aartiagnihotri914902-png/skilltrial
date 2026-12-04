@@ -1,14 +1,55 @@
 import express from 'express'
 import cors from 'cors'
-import bcrypt from 'bcryptjs'
+import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
+import { z } from 'zod'
+import { requireAuth } from '@clerk/express'
 import prismaPackage from '@prisma/client'
 
 const { PrismaClient } = prismaPackage
 const prisma = new PrismaClient()
 const app = express()
 
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }))
-app.use(express.json())
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+    .split(',')
+    .map(origin => origin.trim())
+
+app.disable('x-powered-by')
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
+app.use(cors({
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) return callback(null, true)
+        const error = new Error('Origin not allowed')
+        error.code = 'ORIGIN_NOT_ALLOWED'
+        return callback(error)
+    },
+    credentials: true,
+}))
+app.use(express.json({ limit: '32kb' }))
+
+const clerkConfigured = Boolean(
+    process.env.CLERK_SECRET_KEY &&
+    process.env.CLERK_PUBLISHABLE_KEY &&
+    !process.env.CLERK_SECRET_KEY.includes('replace-with') &&
+    !process.env.CLERK_PUBLISHABLE_KEY.includes('replace-with')
+)
+
+const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please try again shortly.' },
+})
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many attempts. Please try again later.' },
+})
+
+app.use('/api', apiLimiter)
 
 app.get('/api/health', async (_req, res) => {
     try {
@@ -19,45 +60,38 @@ app.get('/api/health', async (_req, res) => {
     }
 })
 
-app.post('/api/auth/register', async (req, res) => {
-    const { name, email, password } = req.body
-    if (!name || !email || !password) {
-        return res.status(400).json({ error: 'Name, email and password are required.' })
-    }
+const profileSchema = z.object({
+    name: z.string().trim().min(2).max(80),
+    timezone: z.string().trim().min(2).max(80).optional(),
+}).strict()
 
-    try {
-        const passwordHash = await bcrypt.hash(password, 12)
-        const user = await prisma.user.create({
-            data: { name, email: email.toLowerCase(), passwordHash },
-            select: { id: true, name: true, email: true, timezone: true },
-        })
-        return res.status(201).json({ user })
-    } catch (error) {
-        if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'An account with this email already exists.' })
-        }
-        return res.status(500).json({ error: 'Unable to create account.' })
-    }
+app.post('/api/auth/check', authLimiter, async (req, res) => {
+    if (!clerkConfigured) return res.status(503).json({ error: 'Authentication is temporarily unavailable.' })
+    return requireAuth()(req, res, () => res.json({ authenticated: true, userId: req.auth().userId }))
 })
 
-app.post('/api/auth/login', async (req, res) => {
-    const { email, password } = req.body
-    if (!email || !password) {
-        return res.status(400).json({ error: 'Email and password are required.' })
-    }
+app.patch('/api/profile', authLimiter, async (req, res) => {
+    if (!clerkConfigured) return res.status(503).json({ error: 'Authentication is temporarily unavailable.' })
 
-    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-        return res.status(401).json({ error: 'Invalid email or password.' })
-    }
+    return requireAuth()(req, res, () => {
+        const parsed = profileSchema.safeParse(req.body)
+        if (!parsed.success) {
+            return res.status(400).json({ error: 'Please check the submitted information.' })
+        }
 
-    return res.json({
-        user: { id: user.id, name: user.name, email: user.email, timezone: user.timezone },
+        return res.json({ saved: true, profile: parsed.data })
     })
 })
 
 app.use('/api', (_req, res) => {
     res.status(501).json({ error: { code: 'NOT_IMPLEMENTED', message: 'Feature implementation is pending.' } })
+})
+
+app.use((error, _req, res, _next) => {
+    if (error?.code === 'ORIGIN_NOT_ALLOWED') {
+        return res.status(403).json({ error: 'Request not allowed.' })
+    }
+    return res.status(500).json({ error: 'An unexpected error occurred.' })
 })
 
 const port = process.env.PORT || 3001

@@ -9,6 +9,7 @@
         "preview": "vite preview"
     },
     "dependencies": {
+        "@clerk/clerk-react": "latest",
         "@vitejs/plugin-react": "latest",
         "lucide-react": "latest",
         "react": "latest",
